@@ -24,8 +24,9 @@ features/
     <feature>.md
 ```
 
-If `features/` already exists, do not overwrite it. Tell the user and use the
-update-feature-map skill instead, unless they ask you to rebuild it from
+If `features/` already exists, do not overwrite it. Tell the user and follow the
+update-feature-map skill instead (read `update-feature-map/SKILL.md` next to
+this skill's directory), unless they ask you to rebuild it from
 scratch.
 
 ## 1. Discover the features
@@ -76,7 +77,8 @@ whether to map them all and how, before writing anything.
 
 ## 3. Write each feature file
 
-Use exactly this template:
+Every feature file follows exactly this template, with these four sections in
+this order and no others:
 
 ```markdown
 # feature-name
@@ -87,43 +89,31 @@ One line description of the feature
   ...
 
 ## How do users interact with this?
-1. Where the user starts and what they do first
-2. What happens next
-3. The visible outcome
-
-### Other ways in
-- way in: how it differs from the main steps
-
-### When it fails
-- failure case: what the user sees
+Paragraph describing the various steps that a user takes to use this feature
 
 ## Assumptions
 - Assumptions of how the app should work (eg: ui behaviours, expected business states)
 ```
 
-- **Title**: the file name without `.md`.
+- **Title**: the file name without `.md`, followed directly by a one line
+  description of what the feature lets the user do.
 - **Sub-features**: one bullet each, `name: one line description`. A
-  sub-feature is a variant of what the feature does, not a way to start it.
-  Buttons, shortcuts, and menu items go under "How do users interact with
-  this?". If there are no sub-features, write `- None`.
-- **How do users interact with this?**: numbered steps for the main path,
-  from where the user starts (page, button, command, email link) to the
-  visible outcome. Write one action or response per step, in one short line.
-  Aim for 3 to 6 steps. Use the real labels, routes, and commands, and name
-  the other features it hands off to.
-  - **Other ways in**: other entry points or variants, one bullet each.
-    State only what differs from the main steps.
-  - **When it fails**: cancel, invalid input, and error paths, one bullet
-    each.
-  - Leave out a subsection that would be empty. If a sub-feature has its own
-    path, give it a bullet under "Other ways in", or a `### sub-feature-name`
-    subsection with its own numbered steps if it takes more than one line.
-  - Rules about what does or does not happen ("double-clicking does nothing")
-    belong in Assumptions, not here.
-- **Assumptions**: the claims that prove the feature works. Each one must be
-  specific and observable, so an agent could check it by using the app or
-  reading its state. Cover UI behavior, business rules, state transitions,
-  permissions, limits, and error handling.
+  sub-feature is a variant, option, or step of what the feature does, not a
+  way to start it. Buttons, shortcuts, and menu items belong in the
+  interaction paragraph. If there are no sub-features, write `- None`.
+- **How do users interact with this?**: one paragraph, in plain prose, that
+  walks through the steps a user takes: where they start (page, button,
+  command, email link), what they do, and the visible outcome. Use the real
+  labels, routes, and commands, and name the other features it hands off to.
+  Mention other entry points and how sub-features are reached in a sentence
+  each. Keep it to what the user does and sees; rules about what must or must
+  not happen ("double-clicking does nothing", "an invalid code shows an
+  error") belong in Assumptions.
+- **Assumptions**: the claims that prove the feature works, one bullet each.
+  Each one must be specific and observable, so an agent could check it by
+  using the app or reading its state. Cover UI behavior, business rules and
+  states, state transitions, permissions, limits, and what the user sees on
+  cancel, invalid input, and errors.
   - Good: `Submitting with an already-registered email shows "An account with
     this email already exists" and creates no user.`
   - Bad: `Sign-up works correctly.`
@@ -132,11 +122,35 @@ Write only what the code and docs support. Where the code looks wrong, or the
 intended behavior is unclear, do not record a guess or encode the suspected bug
 as an assumption: leave it out and list it as an open question for the user.
 
+### Confirm major assumptions with the user
+
+A **major assumption** is one that defines how the product should behave
+rather than describing a small UI detail: business rules, pricing and limits,
+permissions and who can see what, state transitions, and anything involving
+money or deleting data. Before writing the map, ask the user to confirm the
+major assumptions, grouped by feature in one message so they can answer in a
+single pass. Minor assumptions, such as a button being disabled until a form
+is valid, do not need confirmation.
+
+The user can skip this: if they reply "skip" (or otherwise give permission to
+go ahead), record the assumptions as drafted without further questions. If
+they correct one, record their version.
+
+## 4. Point agents to the map in AGENTS.md
+
+Add this line to `AGENTS.md` at the project root, creating the file if it
+does not exist. If an older version of this line is there, replace it.
+
+```markdown
+- Before working on a feature, read its file in `features/<domain>/<feature>.md`. After any change to a feature, update the feature map by following the update-feature-map skill (`~/.agents/skills/update-feature-map/SKILL.md`): short one-line entries, and ask the user to confirm any new major assumption (they can reply "skip" to accept it as drafted).
+```
+
 ## Output
 
 When done, report:
 
 - The `features/` tree.
 - The number of domains and features.
+- Whether `AGENTS.md` was created or updated.
 - Open questions: suspected bugs, ambiguous behavior, and anything you could
   not map, each with the feature it belongs to and a file reference.
