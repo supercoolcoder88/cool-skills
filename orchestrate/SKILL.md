@@ -1,15 +1,16 @@
 ---
 name: orchestrate
-description: Orchestrate a multi-part task by writing a spec per subtask, delegating each subtask to its own test-first implementation subagent, then reviewing every implementation and sending it back for fixes until it meets the spec. Use only when the user explicitly asks to orchestrate; do not invoke on your own initiative.
+description: Orchestrate a multi-part task by writing a spec per subtask, delegating each subtask to its own implementation subagent, then having a separate verifier subagent check each implementation against its acceptance criteria and send it back for fixes until it passes. Use only when the user explicitly asks to orchestrate; do not invoke on your own initiative.
 disable-model-invocation: true
 ---
 
 # Orchestrate
 
 You, the main agent, are the **orchestrator**: you split the work, write the
-specs, and judge the results. Each subtask goes to one **implementer** subagent
-that writes tests first, then the implementation, then explains its work. You do
-not write the implementation yourself.
+specs, and integrate the results. Each subtask goes to one **implementer**
+subagent that builds it and explains its work, then to one **verifier** subagent
+that checks it against your acceptance criteria and decides whether it needs a
+test. You do not write the implementation or do the per-subtask review yourself.
 
 ## 1. Split the work and write specs
 
@@ -37,7 +38,7 @@ one spec per subtask containing:
 - **Interfaces**: any signatures, data shapes, or contracts the subtask must
   provide or consume, especially ones another subtask depends on.
 - **Acceptance criteria**: concrete, checkable behaviors, including edge cases
-  and error paths. These become the subagent's tests.
+  and error paths. The verifier judges the work against these.
 - **Test command**: how to run the relevant tests.
 
 If a subtask is ambiguous in a way that changes what gets built, ask the user
@@ -48,8 +49,8 @@ before spawning. Otherwise choose a sensible default and record it in the spec.
 Decide for each subtask whether it can run alongside others; do not default to
 running them one at a time. Map dependencies between subtasks and group them
 into **waves**: a wave is every subtask whose dependencies have all passed
-review. Subtasks in the same wave run in parallel. A dependent subtask waits for
-a later wave, and its spec includes the interface accepted in review.
+verification. Subtasks in the same wave run in parallel. A dependent subtask waits for
+a later wave, and its spec includes the interface the verifier accepted.
 
 Sequence two subtasks only when there is a real reason: one consumes the
 other's output or interface, or they would edit the same files and isolation
@@ -64,7 +65,7 @@ and why each sequenced subtask waits.
 
 For N subtasks, spawn N subagents, one per subtask, each with a **fresh
 context**. Spawn every subtask in a wave **at once**, before waiting on or
-reviewing any of them:
+verifying any of them:
 
 - Claude Code: the Agent tool with a non-fork type such as `general-purpose`.
   Never use `fork`; implementers should work from the spec, not this
@@ -78,22 +79,26 @@ reviewing any of them:
 Each prompt must be self-contained: the full spec, plus these instructions,
 quoted as written:
 
-> 1. **Tests first.** Before changing implementation code, write tests that
->    cover every acceptance criterion in the spec, following the repository's
->    existing test conventions. Run them and confirm they fail for the expected
->    reason (missing behavior, not a broken test).
-> 2. **Implement.** Make the smallest change, within the spec's scope, that
->    makes the tests pass. Follow existing conventions. Do not weaken, skip, or
->    delete tests to make them pass. Do not change files outside the scope;
->    if you must, stop and explain why in your report.
-> 3. **Verify.** Run the test command and any relevant lint or type checks.
->    Report results honestly, including failures.
+> 1. **Implement.** Make the smallest change, within the spec's scope, that
+>    meets every acceptance criterion. Follow existing conventions. Do not
+>    change files outside the scope; if you must, stop and explain why in your
+>    report.
+> 2. **Leave new tests to the verifier.** Do not write new tests, before or
+>    after implementing. Update an existing test only when the spec
+>    intentionally changes the behavior it covers, and say so in your report.
+>    Never weaken, skip, or delete a test just to make it pass.
+> 3. **Verify.** Exercise the change, then run the existing tests and any
+>    relevant lint or type checks. Report results honestly, including failures.
 > 4. **Explain.** Read and follow the explain-work skill at
 >    `<absolute path to explain-work/SKILL.md>`, then produce its walkthrough
 >    of what you implemented.
-> 5. **Report** back with: files changed, tests added, the commands you ran
->    and their results, any assumptions or deviations from the spec, and the
->    explain-work walkthrough.
+> 5. **Report** back with: the worktree path you worked in, files changed, the
+>    commands you ran and their results, any assumptions or deviations from the
+>    spec, and the explain-work walkthrough.
+>
+> A verifier will check your work and may send you a numbered list of problems.
+> Fix each one, rerun the checks, and report again with an updated walkthrough.
+> If you think a problem is mistaken, say why instead of silently skipping it.
 >
 > Do not run the deslop skill; the orchestrator runs it once over all
 > subtasks at the end.
@@ -104,48 +109,70 @@ the implementer to finish with a short pseudocode flow and a plain walkthrough
 of how and why the code works instead.
 
 If no subagent mechanism is available, say so, then do each subtask yourself in
-order following the same instructions, and note in the report that the reviews
-were not independent.
+order following the same instructions, and note in the report that the
+verification was not independent.
 
-## 3. Review each implementation
+## 3. Verify each implementation with a verifier subagent
 
-Review each implementer as soon as it reports, while the rest of its wave keeps
-running; send fixes right away rather than waiting for the whole wave. Start
-the next wave as soon as its dependencies are accepted. When subtasks share a
-worktree, run the test command yourself only once the others touching it have
-reported, or scope it to the subtask's own tests.
+Spawn one fresh, non-fork **verifier** per subtask as soon as its implementer
+reports, while the rest of the wave keeps running. Never reuse an implementer as
+a verifier. Start the next wave as soon as its dependencies are accepted.
 
-Treat an implementer's report as a claim, not a conclusion. For each subtask:
+Run the verifier in the implementer's worktree, not a new one, so it sees the
+actual changes. Its prompt must include the full spec with its acceptance
+criteria, that worktree path, the base commit, the implementer's name or ID and
+its report, any other subtasks active in the same worktree, and these
+instructions, quoted as written:
 
-1. Read the actual diff of the files it changed, not just its summary.
-2. Run the test command yourself and confirm the tests pass.
-3. Judge it against the spec:
-   - Every acceptance criterion is implemented **and** covered by a test that
-     would fail without it. Tests that assert nothing meaningful, mock away the
-     behavior under test, or merely mirror the implementation do not count.
-   - Edge cases and error paths in the spec are handled.
-   - The change stays in scope and follows repository conventions.
-   - No obvious bugs, dead code, duplicated logic, or needless complexity.
-   - The explain-work walkthrough matches the code that was written.
-4. Give a verdict: `Accepted`, or `Needs fixes` with a numbered list of
-   specific problems, each citing a file and line and saying what is expected.
+> Treat the implementer's report as a claim, not a conclusion.
+>
+> 1. **Check the work.** Read the actual diff, run the test command, and
+>    exercise the behavior where practical. Confirm that:
+>    - Every acceptance criterion is met, including edge cases and error paths.
+>    - The change stays in scope and follows repository conventions.
+>    - There are no obvious bugs, dead code, duplicated logic, or needless
+>      complexity.
+>    - The explain-work walkthrough matches the code that was written.
+>
+>    If other subtasks share this worktree, scope your checks to this one.
+> 2. **Send problems back.** Do not fix implementation code yourself. Write a
+>    numbered list of specific problems, each citing a file and line and saying
+>    what is expected. Send it to the implementer (Claude Code: SendMessage to
+>    its name or ID), then end your turn by reporting `Needs fixes`, the same
+>    list, and whether it was sent. You will be asked to recheck after the fixes.
+> 3. **Once you are satisfied with the work, decide whether it needs a test.**
+>    Not every change does. Add one only if it would catch a realistic
+>    regression that existing tests miss. Prefer an end-to-end test when it is
+>    cheap to write and run; otherwise write a unit test only if it is actually
+>    useful. Skip tests that mirror the implementation, mock away the behavior
+>    under test, or assert nothing meaningful. Write the test yourself, following
+>    the repository's test conventions, and run it. If it exposes a bug, go back
+>    to step 2.
+> 4. **Report** `Accepted` or `Needs fixes`, with: how each acceptance criterion
+>    was checked, the commands you ran and their results, any test files you
+>    added, and why you did or did not add a test.
 
-For `Needs fixes`, send the list back to the **same** implementer so it keeps
-its context (Claude Code: SendMessage to its name or ID). Tell it to add or fix
-tests for each problem before fixing the code, rerun the checks, and report
-again with an updated walkthrough. Then review again.
+For `Needs fixes`, the same implementer does the fixes so it keeps its context.
+If the verifier could not message it directly, relay the list unchanged. When
+the implementer reports again, send that report to the **same** verifier for a
+recheck.
 
-Allow up to three fix rounds per subtask. If it still falls short, stop and
-tell the user what remains wrong and why, instead of accepting it or rewriting
-it yourself. Fix nothing yourself beyond trivial integration glue (for example
-resolving a merge between worktrees), and mention any such glue in the report.
+Allow up to three fix rounds per subtask. If it still falls short, or the
+implementer and verifier disagree about what the spec means, step in: clarify
+the spec if it was ambiguous, otherwise stop and tell the user what remains
+wrong and why. Do not accept it or rewrite it yourself.
 
 ## 4. Integrate and verify
 
-Once every subtask is accepted, merge any worktree results, then run the full
+You, the orchestrator, do this step yourself; do not delegate it. Start only
+after all development work is finished and every subtask has been accepted by its
+verifier. Merge any worktree results, including tests the verifiers added,
+resolving only trivial integration glue yourself (for example a merge conflict)
+and mentioning it in the report. Then run the full
 relevant test suite, lint, and type checks across all changes together, since
 subtasks that pass alone can conflict. If an integration failure traces to a
-subtask, send it back to that implementer as a fix round.
+subtask, send it back to that implementer as a fix round and have its
+verifier recheck it.
 
 After the full suite passes, remove each merged worktree and its branch
 (`git worktree remove <path>` then `git branch -d <branch>`). Keep any worktree
@@ -180,8 +207,9 @@ Start with a table, one row per subtask in the user's order:
 
 Verdict is `Accepted` or `Unresolved: <reason>`. A merged subtask gets one row
 under its combined number (for example `2+3`). Then, for each accepted
-subtask, include the implementer's explain-work walkthrough (corrected if your
-review found it inaccurate) under a heading with the subtask's number and name.
+subtask, include the implementer's explain-work walkthrough (corrected if
+verification found it inaccurate) under a heading with the subtask's number and
+name, followed by the verifier's reason for adding or skipping a test.
 Then give the deslop subagent's summary, noting any edits you reverted. End
 with the integration checks that ran after deslop and their results, or `Not
 run: <checks>` and why. Do not claim work is verified if checks were not run or
